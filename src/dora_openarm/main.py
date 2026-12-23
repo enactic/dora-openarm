@@ -32,6 +32,7 @@ class ArmStatus(str, enum.Enum):
     STOPPED = "stopped"
     STARTED = "started"
     ALIGNED = "aligned"
+    ERROR = "error"
 
 
 @dataclasses.dataclass
@@ -400,7 +401,7 @@ def run(node, args: argparse.Namespace, create_driver):
             node.send_output("state", build_state_output(state, health), metadata)
             send_commanded_position(metadata)
         elif event_id == "move_position":
-            if status is ArmStatus.STOPPED:
+            if status in (ArmStatus.STOPPED, ArmStatus.ERROR):
                 continue
             if not command_epoch_matches(event["metadata"], start_epoch):
                 print(
@@ -439,6 +440,15 @@ def run(node, args: argparse.Namespace, create_driver):
                 sent_command = (
                     arm.last_command_dispatch_timestamp_ns,
                     command_metadata,
+                )
+            # A safety stop makes the driver drop every target until the
+            # arm is started again. Say so instead of staying ready.
+            if arm.safety_stop_reason is not None:
+                status = ArmStatus.ERROR
+                node.send_output(
+                    "status",
+                    pa.array([ArmStatus.ERROR]),
+                    output_metadata({"message": arm.safety_stop_reason}),
                 )
     if arm is not None:
         if args.stop:

@@ -50,17 +50,21 @@ class _Node:
 class _Driver:
     """Sends targets clipped to [-1, 1], except for the targets in `rejected`.
 
-    Fails to start if `started` is False.
+    Fails to start if `started` is False. A target in `unsafe` latches a
+    safety stop: no target is sent until the next start.
     """
 
-    def __init__(self, started=True, rejected=()):
+    def __init__(self, started=True, rejected=(), unsafe=()):
         self.started = started
         self.rejected = rejected
+        self.unsafe = unsafe
+        self.safety_stop_reason = None
         self._clock = itertools.count(_TIMESTAMP)
         self.last_command = np.zeros(8)
         self.last_command_dispatch_timestamp_ns = None
 
     def start(self):
+        self.safety_stop_reason = None
         # The startup motion sends the current position.
         self.last_command_dispatch_timestamp_ns = next(self._clock)
         return self.started
@@ -72,6 +76,10 @@ class _Driver:
         return np.zeros(8)
 
     def send_position(self, position):
+        if any(np.array_equal(position, target) for target in self.unsafe):
+            self.safety_stop_reason = "Joint 4 delta is too large"
+        if self.safety_stop_reason is not None:
+            return False
         if any(np.array_equal(position, target) for target in self.rejected):
             return False
         self.last_command = np.clip(position, -1, 1)
@@ -170,6 +178,39 @@ def test_start_failure():
         # The status after the start command.
         ("status", ["stopped"], {"start_epoch": 0}),
     ]
+
+
+def test_safety_stop():
+    """A safety stop is an error until the arm is started again."""
+    outputs = _run(
+        [
+            _move([0.25] * 8),
+            _move([5.0] * 8),
+            _move([0.5] * 8),
+            _input("request_position"),
+            _input("command", pa.array(["start"])),
+            _move([0.75] * 8),
+            _input("request_position"),
+        ],
+        ["--no-align", "--start-on-startup"],
+        _Driver(unsafe=[[5.0] * 8]),
+    )
+    assert [
+        (data, metadata)
+        for output_id, data, metadata in outputs
+        if output_id == "status"
+    ] == [
+        (["started"], {"start_epoch": 1}),
+        (["error"], {"start_epoch": 1, "message": "Joint 4 delta is too large"}),
+        (["started"], {"start_epoch": 2}),
+    ]
+    # The target before the safety stop stays the last sent one; after the
+    # restart targets are sent again.
+    assert [
+        data[0]["qpos"][0]
+        for output_id, data, _ in outputs
+        if output_id == "commanded_position"
+    ] == [0.25, 0.75]
 
 
 def _commanded_position_metadata(outputs):
