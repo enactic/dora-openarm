@@ -161,6 +161,26 @@ def test_commanded_position():
     ]
 
 
+def test_status_metadata():
+    """Status keeps the input metadata except for the timestamp."""
+    timestamp = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    outputs = _run(
+        [
+            _input("command", pa.array(["start"]), tag="start", timestamp=timestamp),
+            _move([0.0] * 8, tag="move", timestamp=timestamp),
+            _input("command", pa.array(["stop"]), tag="stop", timestamp=timestamp),
+        ],
+        ["--align"],
+        _Driver(),
+    )
+    assert outputs == [
+        ("status", ["stopped"], {"start_epoch": 0}),
+        ("status", ["started"], {"tag": "start", "start_epoch": 1}),
+        ("status", ["aligned"], {"tag": "move", "start_epoch": 1}),
+        ("status", ["stopped"], {"tag": "stop", "start_epoch": 1}),
+    ]
+
+
 def test_start_failure():
     """A failed start keeps the arm stopped and the epoch unchanged."""
     outputs = _run(
