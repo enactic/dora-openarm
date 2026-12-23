@@ -20,6 +20,7 @@ from unittest import mock
 
 import numpy as np
 import pyarrow as pa
+import pytest
 
 from dora_openarm.main import QPOS_TYPE, parse_args, run
 
@@ -59,6 +60,8 @@ class _Driver:
         self.rejected = rejected
         self.unsafe = unsafe
         self.safety_stop_reason = None
+        # Whether each stop ran the stop trajectory.
+        self.stops = []
         self._clock = itertools.count(_TIMESTAMP)
         self.last_command = np.zeros(8)
         self.last_command_dispatch_timestamp_ns = None
@@ -69,8 +72,8 @@ class _Driver:
         self.last_command_dispatch_timestamp_ns = next(self._clock)
         return self.started
 
-    def stop(self):
-        pass
+    def stop(self, *, run_trajectory=True):
+        self.stops.append(run_trajectory)
 
     def fetch_position(self, refresh=True):
         return np.zeros(8)
@@ -198,6 +201,19 @@ def test_start_failure():
         # The status after the start command.
         ("status", ["stopped"], {"start_epoch": 0}),
     ]
+
+
+def test_error_disables_motors():
+    """An error while handling an input disables the motors without motion."""
+    driver = _Driver()
+    driver.fetch_position = mock.Mock(side_effect=RuntimeError("CAN is down"))
+    with pytest.raises(RuntimeError, match="CAN is down"):
+        _run(
+            [_input("request_position"), _move([0.5] * 8)],
+            ["--no-align", "--start-on-startup"],
+            driver,
+        )
+    assert driver.stops == [False]
 
 
 def test_safety_stop():
