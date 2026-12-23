@@ -67,7 +67,7 @@ nodes:
 | --- | --- |
 | `position` | Current arm position as a length-1 struct containing a float32 array: `[{"qpos": [...]}]`. |
 | `state` | Current arm state as a length-1 struct: `[{"qpos": [...], "qvel": [...], "qtorque": [...], "tmos": [...], "trotor": [...], "motor_status": [...], "bus": {...}}]`. `qpos`, `qvel`, and `qtorque` are float32 lists; `tmos` (MOS temperature) and `trotor` (rotor temperature) are int32 lists per motor, in °C. `motor_status` is a string list with one entry per motor in `qpos` order: the motor's own status name, or `SILENT` if it has stopped answering. `bus` is a struct describing the CAN interface: `carrier` (bool, whether the link is up) and the cumulative fault counters `bus_off`, `error_passive`, `error_warning`, `ack_error`, `tx_overflow`, `rx_overflow`, and `net_down` (int64). The counters only grow while the node runs, so compare against a baseline to see what happened during a given period. |
-| `status` | Current control state as a string array: `stopped`, `started`, or `aligned`. With alignment enabled, `aligned` is emitted once initial alignment completes. |
+| `status` | Current control state as a string array: `stopped`, `started`, `aligned`, or `error`. With alignment enabled, `aligned` is emitted once initial alignment completes. `error` is emitted when the driver's safety check stops the arm; its metadata has the reason as `message`. |
 | `commanded_position` | Latest target position sent to the arm, as a length-1 struct containing a float32 array: `[{"qpos": [...]}]`. This is the value after the driver's safety checks, so it may differ from the requested `move_position` value. Published after `position` on `request_position` and after `state` on `request_state`, once the driver has sent a position command since the arm started. This includes the driver's startup motion, so it is usually available right after start. It is not the measured position nor a confirmation that the arm has reached the target. |
 
 `request_state` publishes `state` and `request_position` publishes `position`.
@@ -101,6 +101,13 @@ interrupted by a safety check, the node publishes `stopped` and does not
 increment `start_epoch`. `request_position`, `request_state`, and
 `move_position` are ignored until the arm is started again. The motors may stay
 enabled until the arm is stopped or started again.
+
+If a `move_position` makes the driver's safety check stop the arm, the driver
+sends no target until the arm is started again. The node publishes `error` with
+the driver's reason as `message` in the metadata, and ignores `move_position`
+from then on. `request_position` and `request_state` are still answered, and
+the motors stay enabled. `stop`, or `start`, which stops the arm first, ends
+the error.
 
 ## License
 
