@@ -30,6 +30,7 @@ class ArmStatus(str, enum.Enum):
     """Arm control states."""
 
     STOPPED = "stopped"
+    STOPPING = "stopping"
     STARTED = "started"
     ALIGNED = "aligned"
     ERROR = "error"
@@ -367,16 +368,24 @@ def run(node, args: argparse.Namespace, create_driver):
                         "status", pa.array([status]), output_metadata(event["metadata"])
                     )
                 elif command in ("stop", "quit"):
+                    if arm is not None:
+                        # Stopping takes as long as the stop trajectory, and
+                        # the node reads no input meanwhile: say so before.
+                        status = ArmStatus.STOPPING
+                        node.send_output(
+                            "status",
+                            pa.array([ArmStatus.STOPPING]),
+                            output_metadata(event["metadata"]),
+                        )
+                        arm.stop()
+                        arm = None  # Drop the instance to free resources
+                    align_state = None
                     status = ArmStatus.STOPPED
                     node.send_output(
                         "status",
                         pa.array([ArmStatus.STOPPED]),
                         output_metadata(event["metadata"]),
                     )
-                    if arm is not None:
-                        arm.stop()
-                        arm = None  # Drop the instance to free resources
-                    align_state = None
                     if command == "quit":
                         break
             elif event_id == "request_position":
