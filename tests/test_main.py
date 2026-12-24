@@ -203,6 +203,24 @@ def test_start_failure():
     ]
 
 
+def test_quit():
+    """A quit stops the arm as a stop does, then ends the node."""
+    driver = _Driver()
+    outputs = _run(
+        [
+            _input("command", pa.array(["quit"]), tag="quit"),
+            _input("command", pa.array(["start"])),
+        ],
+        ["--no-align", "--start-on-startup"],
+        driver,
+    )
+    assert outputs == [
+        ("status", ["started"], {"start_epoch": 1}),
+        ("status", ["stopped"], {"tag": "quit", "start_epoch": 1}),
+    ]
+    assert driver.stops == [True]
+
+
 def test_error_disables_motors():
     """An error while handling an input disables the motors without motion."""
     driver = _Driver()
