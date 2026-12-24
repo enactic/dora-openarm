@@ -296,6 +296,9 @@ def run(node, args: argparse.Namespace, create_driver):
 
     def output_metadata(metadata: dict | None = None) -> dict:
         result = dict(metadata or {})
+        # Dora supplies the timestamp of an output; the input's would say
+        # the output was sent when the input was.
+        result.pop("timestamp", None)
         result["start_epoch"] = start_epoch
         return result
 
@@ -381,7 +384,6 @@ def run(node, args: argparse.Namespace, create_driver):
             )
             snapshot_timestamp = time.time_ns()
             metadata = output_metadata(event["metadata"])
-            metadata.pop("timestamp", None)
             metadata["observation_timestamp"] = snapshot_timestamp
             node.send_output(
                 "position",
@@ -396,7 +398,6 @@ def run(node, args: argparse.Namespace, create_driver):
             health = arm.get_health()
             snapshot_timestamp = time.time_ns()
             metadata = output_metadata(event["metadata"])
-            metadata.pop("timestamp", None)
             metadata["observation_timestamp"] = snapshot_timestamp
             node.send_output("state", build_state_output(state, health), metadata)
             send_commanded_position(metadata)

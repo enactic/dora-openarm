@@ -96,6 +96,10 @@ session; malformed or mismatched epochs are ignored. Commands without an epoch
 remain accepted for compatibility. The epoch resets on process restart and
 does not detect reordered commands within a session.
 
+`status` published for a `command`, or for the `move_position` that completes
+alignment, preserves that input's metadata except for `timestamp`, which is
+removed so Dora supplies the output message timestamp.
+
 If the arm fails to start, for example because the driver's startup motion is
 interrupted by a safety check, the node publishes `stopped` and does not
 increment `start_epoch`. `request_position`, `request_state`, and
