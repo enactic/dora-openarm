@@ -58,7 +58,7 @@ nodes:
 | --- | --- |
 | `request_position` | Requests the current arm position and the latest command sent to the arm. The event ID is used and the event value is ignored. |
 | `request_state` | Requests the current arm state and the latest command sent to the arm. The event ID is used and the event value is ignored. |
-| `command` | Controls the arm. The value is a string array whose first element is `start` or `stop`. `start` stops the current session if any, then starts the arm again; `stop` stops the arm. Both publish `status`. Other values are ignored. |
+| `command` | Controls the arm. The value is a string array whose first element is `start`, `stop` or `quit`. `start` stops the current session if any, then starts the arm again; `stop` stops the arm; `quit` stops the arm as `stop` does, then ends the node. All publish `status`. Other values are ignored. |
 | `move_position` | Sends a new target position to the arm. The value may be a struct containing `qpos` (`[{"qpos": [...]}]`), a position array directly, or a legacy struct containing `new_position`. When initial alignment is enabled, this input drives the alignment until it completes. |
 
 ### Outputs

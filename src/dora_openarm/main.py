@@ -366,7 +366,7 @@ def run(node, args: argparse.Namespace, create_driver):
                     node.send_output(
                         "status", pa.array([status]), output_metadata(event["metadata"])
                     )
-                elif command == "stop":
+                elif command in ("stop", "quit"):
                     status = ArmStatus.STOPPED
                     node.send_output(
                         "status",
@@ -377,6 +377,8 @@ def run(node, args: argparse.Namespace, create_driver):
                         arm.stop()
                         arm = None  # Drop the instance to free resources
                     align_state = None
+                    if command == "quit":
+                        break
             elif event_id == "request_position":
                 if status is ArmStatus.STOPPED:
                     continue
