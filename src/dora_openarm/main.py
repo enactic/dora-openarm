@@ -350,107 +350,114 @@ def run(node, args: argparse.Namespace, create_driver):
         )
         status = ArmStatus.STARTED
 
-    if args.start_on_startup:
-        start_arm()
-    node.send_output("status", pa.array([status]), output_metadata())
-    for event in node:
-        if event["type"] != "INPUT":
-            continue
+    try:
+        if args.start_on_startup:
+            start_arm()
+        node.send_output("status", pa.array([status]), output_metadata())
+        for event in node:
+            if event["type"] != "INPUT":
+                continue
 
-        event_id = event["id"]
-        if event_id == "command":
-            command = event["value"][0].as_py()
-            if command == "start":
-                start_arm()
-                node.send_output(
-                    "status", pa.array([status]), output_metadata(event["metadata"])
-                )
-            elif command == "stop":
-                status = ArmStatus.STOPPED
-                node.send_output(
-                    "status",
-                    pa.array([ArmStatus.STOPPED]),
-                    output_metadata(event["metadata"]),
-                )
-                if arm is not None:
-                    arm.stop()
-                    arm = None  # Drop the instance to free resources
-                align_state = None
-        elif event_id == "request_position":
-            if status is ArmStatus.STOPPED:
-                continue
-            current_position = arm.fetch_position(
-                refresh=args.refresh_every_request,
-            )
-            snapshot_timestamp = time.time_ns()
-            metadata = output_metadata(event["metadata"])
-            metadata["observation_timestamp"] = snapshot_timestamp
-            node.send_output(
-                "position",
-                build_qpos_output(np.asarray(current_position, dtype=np.float32)),
-                metadata,
-            )
-            send_commanded_position(metadata)
-        elif event_id == "request_state":
-            if status is ArmStatus.STOPPED:
-                continue
-            state = arm.fetch_state(refresh=args.refresh_every_request)
-            health = arm.get_health()
-            snapshot_timestamp = time.time_ns()
-            metadata = output_metadata(event["metadata"])
-            metadata["observation_timestamp"] = snapshot_timestamp
-            node.send_output("state", build_state_output(state, health), metadata)
-            send_commanded_position(metadata)
-        elif event_id == "move_position":
-            if status in (ArmStatus.STOPPED, ArmStatus.ERROR):
-                continue
-            if not command_epoch_matches(event["metadata"], start_epoch):
-                print(
-                    "Ignoring move_position with malformed or stale "
-                    f"start_epoch: {event['metadata'].get('start_epoch')!r} "
-                    f"(current={start_epoch})",
-                    flush=True,
-                )
-                continue
-            new_position = extract_position(event["value"])
-
-            dispatch_timestamp = arm.last_command_dispatch_timestamp_ns
-            if status is ready_status:
-                arm.send_position(new_position)
-            elif status is ArmStatus.STARTED:
-                is_aligned = _align(
-                    arm,
-                    align_state,
-                    new_position,
-                    name,
-                    align_threshold,
-                    trigger=args.align_trigger,
-                )
-                if is_aligned:
-                    status = ArmStatus.ALIGNED
+            event_id = event["id"]
+            if event_id == "command":
+                command = event["value"][0].as_py()
+                if command == "start":
+                    start_arm()
+                    node.send_output(
+                        "status", pa.array([status]), output_metadata(event["metadata"])
+                    )
+                elif command == "stop":
+                    status = ArmStatus.STOPPED
                     node.send_output(
                         "status",
-                        pa.array([ArmStatus.ALIGNED]),
+                        pa.array([ArmStatus.STOPPED]),
                         output_metadata(event["metadata"]),
                     )
-            # The dispatch timestamp changes only when the driver sends a
-            # target, including an intermediate alignment step.
-            if arm.last_command_dispatch_timestamp_ns != dispatch_timestamp:
-                command_metadata = dict(event["metadata"])
-                command_metadata.pop("timestamp", None)
-                sent_command = (
-                    arm.last_command_dispatch_timestamp_ns,
-                    command_metadata,
+                    if arm is not None:
+                        arm.stop()
+                        arm = None  # Drop the instance to free resources
+                    align_state = None
+            elif event_id == "request_position":
+                if status is ArmStatus.STOPPED:
+                    continue
+                current_position = arm.fetch_position(
+                    refresh=args.refresh_every_request,
                 )
-            # A safety stop makes the driver drop every target until the
-            # arm is started again. Say so instead of staying ready.
-            if arm.safety_stop_reason is not None:
-                status = ArmStatus.ERROR
+                snapshot_timestamp = time.time_ns()
+                metadata = output_metadata(event["metadata"])
+                metadata["observation_timestamp"] = snapshot_timestamp
                 node.send_output(
-                    "status",
-                    pa.array([ArmStatus.ERROR]),
-                    output_metadata({"message": arm.safety_stop_reason}),
+                    "position",
+                    build_qpos_output(np.asarray(current_position, dtype=np.float32)),
+                    metadata,
                 )
+                send_commanded_position(metadata)
+            elif event_id == "request_state":
+                if status is ArmStatus.STOPPED:
+                    continue
+                state = arm.fetch_state(refresh=args.refresh_every_request)
+                health = arm.get_health()
+                snapshot_timestamp = time.time_ns()
+                metadata = output_metadata(event["metadata"])
+                metadata["observation_timestamp"] = snapshot_timestamp
+                node.send_output("state", build_state_output(state, health), metadata)
+                send_commanded_position(metadata)
+            elif event_id == "move_position":
+                if status in (ArmStatus.STOPPED, ArmStatus.ERROR):
+                    continue
+                if not command_epoch_matches(event["metadata"], start_epoch):
+                    print(
+                        "Ignoring move_position with malformed or stale "
+                        f"start_epoch: {event['metadata'].get('start_epoch')!r} "
+                        f"(current={start_epoch})",
+                        flush=True,
+                    )
+                    continue
+                new_position = extract_position(event["value"])
+
+                dispatch_timestamp = arm.last_command_dispatch_timestamp_ns
+                if status is ready_status:
+                    arm.send_position(new_position)
+                elif status is ArmStatus.STARTED:
+                    is_aligned = _align(
+                        arm,
+                        align_state,
+                        new_position,
+                        name,
+                        align_threshold,
+                        trigger=args.align_trigger,
+                    )
+                    if is_aligned:
+                        status = ArmStatus.ALIGNED
+                        node.send_output(
+                            "status",
+                            pa.array([ArmStatus.ALIGNED]),
+                            output_metadata(event["metadata"]),
+                        )
+                # The dispatch timestamp changes only when the driver sends a
+                # target, including an intermediate alignment step.
+                if arm.last_command_dispatch_timestamp_ns != dispatch_timestamp:
+                    command_metadata = dict(event["metadata"])
+                    command_metadata.pop("timestamp", None)
+                    sent_command = (
+                        arm.last_command_dispatch_timestamp_ns,
+                        command_metadata,
+                    )
+                # A safety stop makes the driver drop every target until the
+                # arm is started again. Say so instead of staying ready.
+                if arm.safety_stop_reason is not None:
+                    status = ArmStatus.ERROR
+                    node.send_output(
+                        "status",
+                        pa.array([ArmStatus.ERROR]),
+                        output_metadata({"message": arm.safety_stop_reason}),
+                    )
+    except Exception:
+        # Whatever failed, send the arm no new target: disable its motors
+        # without the stop trajectory, then let the error end the node.
+        if arm is not None:
+            arm.stop(run_trajectory=False)
+        raise
     if arm is not None:
         if args.stop:
             arm.stop()

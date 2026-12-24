@@ -106,6 +106,10 @@ increment `start_epoch`. `request_position`, `request_state`, and
 `move_position` are ignored until the arm is started again. The motors may stay
 enabled until the arm is stopped or started again.
 
+If handling an input raises an error, the node disables the motors without
+running the stop trajectory, so that the arm gets no new target, and exits with
+the error.
+
 If a `move_position` makes the driver's safety check stop the arm, the driver
 sends no target until the arm is started again. The node publishes `error` with
 the driver's reason as `message` in the metadata, and ignores `move_position`
