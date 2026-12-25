@@ -180,7 +180,30 @@ def test_status_metadata():
         ("status", ["stopped"], {"start_epoch": 0}),
         ("status", ["started"], {"tag": "start", "start_epoch": 1}),
         ("status", ["aligned"], {"tag": "move", "start_epoch": 1}),
+        ("status", ["stopping"], {"tag": "stop", "start_epoch": 1}),
         ("status", ["stopped"], {"tag": "stop", "start_epoch": 1}),
+    ]
+
+
+def test_stop_status():
+    """A started arm is `stopping` until the driver has stopped it."""
+    node = _Node(
+        [
+            _input("command", pa.array(["start"])),
+            _input("command", pa.array(["stop"]), tag="first"),
+            _input("command", pa.array(["stop"]), tag="second"),
+        ]
+    )
+    driver = _Driver()
+    # The statuses published before the driver stops the arm.
+    before_stop = []
+    driver.stop = lambda: before_stop.extend(value for _, value, _ in node.outputs)
+    run(node, parse_args(["--stop", "--no-align"]), lambda name: driver)
+    assert before_stop == [["stopped"], ["started"], ["stopping"]]
+    assert node.outputs[3:] == [
+        ("status", ["stopped"], {"tag": "first", "start_epoch": 1}),
+        # There is no arm to stop: nothing to wait for.
+        ("status", ["stopped"], {"tag": "second", "start_epoch": 1}),
     ]
 
 
@@ -216,6 +239,7 @@ def test_quit():
     )
     assert outputs == [
         ("status", ["started"], {"start_epoch": 1}),
+        ("status", ["stopping"], {"tag": "quit", "start_epoch": 1}),
         ("status", ["stopped"], {"tag": "quit", "start_epoch": 1}),
     ]
     assert driver.stops == [True]
